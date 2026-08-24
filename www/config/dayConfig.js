@@ -7,8 +7,6 @@ export const DAY_PHASES = [
         id: 'MORNING',
         label: 'Morning',
         emoji: '🌅',
-        // placeholder multipliers (not yet applied — reserved for Rush Hour Phase 2)
-        trafficMultiplier: 1.0,
         devDuration: 60,
         prodDuration: 480  // 8 minutes
     },
@@ -16,7 +14,6 @@ export const DAY_PHASES = [
         id: 'MORNING_RUSH',
         label: 'Morning Rush',
         emoji: '☕',
-        trafficMultiplier: 1.0,   // Phase 2 will set this to e.g. 1.5
         devDuration: 60,
         prodDuration: 300  // 5 minutes
     },
@@ -24,7 +21,6 @@ export const DAY_PHASES = [
         id: 'MIDDAY',
         label: 'Midday',
         emoji: '🌞',
-        trafficMultiplier: 1.0,
         devDuration: 60,
         prodDuration: 600  // 10 minutes
     },
@@ -32,7 +28,6 @@ export const DAY_PHASES = [
         id: 'LUNCH_RUSH',
         label: 'Lunch Rush',
         emoji: '🍱',
-        trafficMultiplier: 1.0,
         devDuration: 60,
         prodDuration: 300  // 5 minutes
     },
@@ -40,7 +35,6 @@ export const DAY_PHASES = [
         id: 'EVENING',
         label: 'Evening',
         emoji: '🌆',
-        trafficMultiplier: 1.0,
         devDuration: 60,
         prodDuration: 480  // 8 minutes
     },
@@ -48,7 +42,6 @@ export const DAY_PHASES = [
         id: 'EVENING_RUSH',
         label: 'Evening Rush',
         emoji: '🌇',
-        trafficMultiplier: 1.0,
         devDuration: 60,
         prodDuration: 300  // 5 minutes
     },
@@ -56,9 +49,15 @@ export const DAY_PHASES = [
         id: 'CLOSING',
         label: 'Closing',
         emoji: '🌙',
-        trafficMultiplier: 1.0,
         devDuration: 30,
         prodDuration: 120  // 2 minutes
+    },
+    {
+        id: 'OVERNIGHT',
+        label: 'Overnight',
+        emoji: '🌌',
+        devDuration: 60,
+        prodDuration: 90  // 1.5 minutes
     }
 ];
 

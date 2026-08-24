@@ -28,7 +28,7 @@ export function createShopSlotVisual(scene, floor, shop) {
     if (shop.active) {
         titleText = scene.add.text(-47, -18, shop.name, { fontSize: '7.5px', color: titleColor, fontStyle: 'bold' });
         subText = scene.add.text(-47, -6, shop.desc, { fontSize: '6.5px', color: '#94a3b8' });
-        timerText = scene.add.text(-47, 6, `⏱ ${shop.contractTime}s | +${shop.rent}💰/6s`, { fontSize: '6.5px', color: '#4ade80', fontStyle: 'bold' });
+        timerText = scene.add.text(-47, 6, `⏱ ${shop.contractTime}s | +${shop.rent}💰/day`, { fontSize: '6.5px', color: '#4ade80', fontStyle: 'bold' });
         
         activityLight = scene.add.circle(46, -17, 3, strokeColor, 0.9);
         scene.tweens.add({

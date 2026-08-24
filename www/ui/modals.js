@@ -21,6 +21,9 @@ import { updateUpgradeCards } from './upgradePanel.js';
 import { startStandardRepair, registerOpenBreakdownModal as registerBreakdownSystemModal } from '../systems/breakdownSystem.js';
 import { signTenantContract } from '../systems/shopSystem.js';
 import { spawnCelebrityPassenger } from '../systems/passengerSystem.js';
+import { advanceToNextDay, getCurrentDay, setDayPaused } from '../systems/daySystem.js';
+import { getDailyLedger } from '../systems/daySettlementSystem.js';
+import { tickDayHUD } from './dayHud.js';
 
 let onHUDUpdateCallback = null;
 export function registerHUDUpdater(fn) {
@@ -728,15 +731,7 @@ export function handleRandomEventTick(scene) {
 }
 
 export function updateRandomEventBanner(scene) {
-    if (!sessionState.eventBannerContainer || !sessionState.eventBannerText) return;
-
-    if (sessionState.activeRandomEvent && sessionState.randomEventTimeRemaining > 0) {
-        sessionState.eventBannerContainer.setVisible(true);
-        sessionState.eventBannerText.setText(`${sessionState.activeRandomEvent.title} (${sessionState.randomEventTimeRemaining}s) - ${sessionState.activeRandomEvent.desc}`);
-        sessionState.eventBannerText.setColor(sessionState.activeRandomEvent.color);
-    } else {
-        sessionState.eventBannerContainer.setVisible(false);
-    }
+    tickDayHUD();
 }
 
 export function openDevEventsModal(scene) {
@@ -838,6 +833,150 @@ export function hideDevEventsModal() {
     if (sessionState.devEventsModalContainer) {
         sessionState.devEventsModalContainer.destroy();
         sessionState.devEventsModalContainer = null;
+    }
+}
+
+export function openDailySummaryModal(scene, customStats = null, specifiedNextDay = null) {
+    if (sessionState.dailySummaryModalContainer) {
+        sessionState.dailySummaryModalContainer.destroy();
+        sessionState.dailySummaryModalContainer = null;
+    }
+
+    sessionState.isDailySummaryOpen = true;
+    setDayPaused(true);
+
+    const stats = customStats || getDailyLedger();
+    const dayNumber = getCurrentDay();
+    const nextDay = specifiedNextDay || (dayNumber + 1);
+
+    const currentCamY = scene.cameras.main.scrollY;
+    const centerY = currentCamY + 320;
+
+    const overlay = scene.add.rectangle(180, centerY, 360, 640, 0x000000, 0.85).setInteractive();
+    const modalBg = scene.add.rectangle(180, centerY, 320, 440, 0x161b22).setStrokeStyle(2, 0x818cf8);
+
+    const title = createCrispText(scene, 180, centerY - 190, `DAY ${dayNumber} COMPLETE`, {
+        category: 'PRIMARY',
+        fontSize: 15,
+        color: '#818cf8',
+        fontStyle: 'bold',
+        origin: 0.5
+    });
+
+    const subTitle = createCrispText(scene, 180, centerY - 168, 'DAILY FINANCIAL & OPERATIONS SUMMARY', {
+        category: 'SECONDARY_LABEL',
+        fontSize: 10,
+        color: '#94a3b8',
+        origin: 0.5
+    });
+
+    // Financial breakdown card
+    const finCardBg = scene.add.rectangle(180, centerY - 100, 284, 88, 0x0d1117).setStrokeStyle(1.2, 0x30363d);
+    const finHeader = createCrispText(scene, 180, centerY - 132, '💰 REVENUE BREAKDOWN', {
+        category: 'SECONDARY_LABEL',
+        fontSize: 10.5,
+        color: '#a5b4fc',
+        fontStyle: 'bold',
+        origin: 0.5
+    });
+    const rentRow = createCrispText(scene, 52, centerY - 114, `🏢 RENT COLLECTED: +${stats.rentCollected.toLocaleString()} 💰`, {
+        category: 'BODY_MODAL',
+        fontSize: 11,
+        color: '#2ecc71',
+        fontStyle: 'bold'
+    });
+    const faresRow = createCrispText(scene, 52, centerY - 95, `💰 FARES EARNED: +${stats.faresEarned.toLocaleString()} 💰`, {
+        category: 'BODY_MODAL',
+        fontSize: 11,
+        color: '#f1c40f',
+        fontStyle: 'bold'
+    });
+    const tipsRow = createCrispText(scene, 52, centerY - 76, `💎 TIPS EARNED: +${stats.tipsEarned.toLocaleString()} 💎`, {
+        category: 'BODY_MODAL',
+        fontSize: 11,
+        color: '#00d2d3',
+        fontStyle: 'bold'
+    });
+
+    // Operations breakdown card
+    const opsCardBg = scene.add.rectangle(180, centerY + 10, 284, 106, 0x0d1117).setStrokeStyle(1.2, 0x30363d);
+    const totalCoinsRow = createCrispText(scene, 52, centerY - 32, `TOTAL COINS: +${stats.totalCoinsEarned.toLocaleString()} 💰`, {
+        category: 'BODY_MODAL',
+        fontSize: 11.5,
+        color: '#facc15',
+        fontStyle: 'bold'
+    });
+    const passRow = createCrispText(scene, 52, centerY - 12, `👥 PASSENGERS SERVED: ${stats.passengersServed.toLocaleString()}`, {
+        category: 'BODY_MODAL',
+        fontSize: 11,
+        color: '#cbd5e1'
+    });
+    const walkoutRow = createCrispText(scene, 52, centerY + 6, `🚶 WALKOUTS: ${stats.walkouts.toLocaleString()}`, {
+        category: 'BODY_MODAL',
+        fontSize: 11,
+        color: stats.walkouts > 0 ? '#f87171' : '#4ade80'
+    });
+    const ratingSign = stats.ratingDelta >= 0 ? '+' : '';
+    const ratingRow = createCrispText(scene, 52, centerY + 24, `⭐ RATING: ${stats.startingRating.toFixed(1)} → ${stats.endingRating.toFixed(1)} (${ratingSign}${stats.ratingDelta.toFixed(1)})`, {
+        category: 'BODY_MODAL',
+        fontSize: 11,
+        color: '#38bdf8'
+    });
+    const repDebtRow = createCrispText(scene, 52, centerY + 42, `⚠️ REPUTATION DEBT: ${stats.startingReputationDebt} → ${stats.endingReputationDebt}`, {
+        category: 'BODY_MODAL',
+        fontSize: 11,
+        color: '#fb923c'
+    });
+
+    // Start Next Day Button
+    const startDayBtn = scene.add.rectangle(180, centerY + 105, 260, 44, 0x4338ca)
+        .setStrokeStyle(1.5, 0x818cf8)
+        .setInteractive({ useHandCursor: true });
+
+    const startDayText = createCrispText(scene, 180, centerY + 105, `[ START DAY ${nextDay} ]`, {
+        category: 'PRIMARY_BUTTON',
+        fontSize: 13,
+        color: '#ffffff',
+        fontStyle: 'bold',
+        origin: 0.5
+    });
+
+    startDayBtn.on('pointerdown', () => {
+        playSound('click');
+        hideDailySummaryModal();
+        advanceToNextDay();
+        saveGameData();
+        if (onHUDUpdateCallback) onHUDUpdateCallback();
+        showFloatingText(scene, 180, 140, `🌅 Day ${nextDay} Started!`, '#818cf8');
+    });
+
+    sessionState.dailySummaryModalContainer = scene.add.container(0, 0, [
+        overlay, modalBg, title, subTitle,
+        finCardBg, finHeader, rentRow, faresRow, tipsRow,
+        opsCardBg, totalCoinsRow, passRow, walkoutRow, ratingRow, repDebtRow,
+        startDayBtn, startDayText
+    ]).setDepth(250);
+}
+
+export function hideDailySummaryModal() {
+    sessionState.isDailySummaryOpen = false;
+    setDayPaused(false);
+    if (sessionState.dailySummaryModalContainer) {
+        sessionState.dailySummaryModalContainer.destroy();
+        sessionState.dailySummaryModalContainer = null;
+    }
+}
+
+export function closeAllGameplayModals() {
+    hideHQModal();
+    hideBreakdownModal();
+    hideAdModal();
+    hideOfflineModal();
+    hideDevEventsModal();
+    hideDailySummaryModal();
+    if (sessionState.missionsModalContainer) {
+        sessionState.missionsModalContainer.destroy();
+        sessionState.missionsModalContainer = null;
     }
 }
 

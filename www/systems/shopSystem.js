@@ -38,22 +38,11 @@ export function handleShopRentAndLifecycle(scene) {
         if (f === 0) return;
         const shop = buildingState.shops[f];
         if (shop && shop.active) {
-            playerState.coins += shop.rent;
-            playerState.totalCoinsEarnedLifetime += shop.rent;
-            if (onHUDUpdateCallback) onHUDUpdateCallback();
-            playSound('coin');
-            showFloatingText(scene, 310, floorY[f] - 15, `+${shop.rent} 💰 Rent`, '#2ecc71');
-
-            if (onMissionProgressCallback) {
-                onMissionProgressCallback(scene, 'rent', 1);
-                onMissionProgressCallback(scene, 'coins', shop.rent);
-            }
-
             shop.contractTime -= rentTickSeconds;
             if (shop.gracePeriod > 0) shop.gracePeriod -= rentTickSeconds;
 
             if (shop.timerText && shop.timerText.active) {
-                shop.timerText.setText(`⏱ ${Math.max(0, shop.contractTime)}s | +${shop.rent}💰/${rentTickSeconds}s`);
+                shop.timerText.setText(`⏱ ${Math.max(0, shop.contractTime)}s | +${shop.rent}💰/day`);
             }
 
             if (shop.gracePeriod <= 0 && buildingState.buildingRating <= TIMING_BALANCE.TENANT_DEPARTURE_RATING_THRESHOLD) {

@@ -29,14 +29,14 @@ export function createDevButton(scene) {
     if (!isDevModeActive()) return;
 
     // Compact Top Pinned Dev Badge Button
-    const btnBg = scene.add.rectangle(48, 14, 76, 20, 0xd9534f, 0.9)
-        .setStrokeStyle(1.2, 0xffffff, 0.8)
+    const btnBg = scene.add.rectangle(44, 8, 64, 14, 0xd9534f, 0.9)
+        .setStrokeStyle(0.8, 0xffffff, 0.8)
         .setInteractive({ useHandCursor: true })
         .setScrollFactor(0)
         .setDepth(150);
 
-    const btnText = scene.add.text(48, 14, '🛠️ DEV MODE', {
-        fontSize: '9px',
+    const btnText = scene.add.text(44, 8, '🛠️ DEV MODE', {
+        fontSize: '8px',
         color: '#ffffff',
         fontStyle: 'bold'
     }).setOrigin(0.5).setScrollFactor(0).setDepth(151);
@@ -54,12 +54,15 @@ function spawnDevPassenger(scene, archetype) {
     });
     const targetFloor = activeDestinations.length > 0 ? Phaser.Utils.Array.GetRandom(activeDestinations) : 1;
 
-    const passenger = createPassengerEntity(scene, archetype, 0, 'up', targetFloor);
+    const passenger = createPassengerEntity(scene, archetype, targetFloor);
     passengerState.allActivePassengers.push(passenger);
     passengerState.floorQueues[0].push(passenger);
 
     animateWalkTo(scene, passenger, getQueuePositionX(0, passengerState.floorQueues[0].length - 1), floorY[0] + 16, () => {
         passenger.isWaiting = true;
+        if (!elevatorState.isMoving && !elevatorState.isBrokenDown && !elevatorState.isBoarding && elevatorState.currentFloor === 0) {
+            checkBoarding(scene);
+        }
     });
 
     const elevY = elevatorState.elevatorContainer ? elevatorState.elevatorContainer.y : 320;
@@ -239,7 +242,7 @@ export function openDevPanel(scene) {
         } else {
             const needed = elevatorState.elevatorCapacity;
             for (let i = 0; i < needed; i++) {
-                const p = createPassengerEntity(scene, ARCHETYPES[0], 0, 'up', Math.max(1, ...buildingState.unlockedFloors));
+                const p = createPassengerEntity(scene, ARCHETYPES[0], Math.max(1, ...buildingState.unlockedFloors));
                 passengerState.allActivePassengers.push(p);
                 passengerState.elevatorPassengers.push(p);
             }

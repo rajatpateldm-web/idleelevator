@@ -2,6 +2,8 @@
 
 export const sessionState = {
     isAudioMuted: false,
+    isMusicMuted: false,
+    isVibrationEnabled: true,
 
     // Operator
     operatorTimeLeft: 0,
@@ -32,6 +34,8 @@ export const sessionState = {
     adModalContainer: null,
     offlineModalContainer: null,
     devEventsModalContainer: null,
+    dailySummaryModalContainer: null,
+    isDailySummaryOpen: false,
     eventBannerContainer: null,
     eventBannerText: null,
 
@@ -41,7 +45,6 @@ export const sessionState = {
     ratingText: null,
     operatorStatusText: null,
     serviceComboText: null,
-    soundToggleBtn: null,
     objectiveBannerText: null,
     investorBoostText: null,
     capBtnObj: null,

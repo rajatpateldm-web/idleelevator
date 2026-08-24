@@ -32,6 +32,24 @@ export function registerDemandModifierProvider(providerFn) {
 }
 
 /**
+ * Demand modifier provider for CLOSING and OVERNIGHT phases.
+ */
+export function getOvernightDemandModifier(floor, shop, businessType) {
+    const phase = getCurrentPhase();
+    if (!phase) return null;
+    if (phase.id === 'CLOSING') {
+        return { trafficRateMultiplier: 0.0 };
+    }
+    if (phase.id === 'OVERNIGHT') {
+        const is24Hour = (businessType && businessType.is24Hour) || (shop && shop.is24Hour);
+        return { trafficRateMultiplier: is24Hour ? 0.25 : 0.0 };
+    }
+    return null;
+}
+
+registerDemandModifierProvider(getOvernightDemandModifier);
+
+/**
  * Computes the final effective demand modifiers for a given floor.
  * Follows the pipeline: Business Profile -> Tenant Tier -> Future Demand Modifiers -> Future Event Modifiers -> Final Modifiers.
  * 
@@ -55,10 +73,10 @@ export function getEffectiveDemandModifiers(floor) {
         try {
             const mod = demandModifierProviders[i](floor, shop, businessType);
             if (mod) {
-                if (mod.trafficRateMultiplier) result.trafficRateMultiplier *= mod.trafficRateMultiplier;
-                if (mod.patienceMultiplier) result.patienceMultiplier *= mod.patienceMultiplier;
-                if (mod.fareMultiplier) result.fareMultiplier *= mod.fareMultiplier;
-                if (mod.tipMultiplier) result.tipMultiplier *= mod.tipMultiplier;
+                if (typeof mod.trafficRateMultiplier === 'number') result.trafficRateMultiplier *= mod.trafficRateMultiplier;
+                if (typeof mod.patienceMultiplier === 'number') result.patienceMultiplier *= mod.patienceMultiplier;
+                if (typeof mod.fareMultiplier === 'number') result.fareMultiplier *= mod.fareMultiplier;
+                if (typeof mod.tipMultiplier === 'number') result.tipMultiplier *= mod.tipMultiplier;
                 if (mod.archetypeWeightModifier) {
                     Object.keys(mod.archetypeWeightModifier).forEach(type => {
                         result.archetypeWeightModifier[type] = (result.archetypeWeightModifier[type] || 1.0) * mod.archetypeWeightModifier[type];

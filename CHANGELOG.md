@@ -32,12 +32,13 @@
 - Browser ad fallback (all ad paths work without AdMob present)
 - Daily Building Cycle Engine (Morning, Morning Rush, Midday, Lunch Rush, Evening, Evening Rush, Closing phases with 1s countdown ticks)
 - Day/Clock HUD (fixed screen Clock/Phase Indicator Strip with MM:SS countdown and color-coded progress bar at y=112)
+- Special passenger missions (6 new types: VIP, Celebrity, Rusher, Investor, generic special, Rush-hour delivery — 14 total templates)
 
 
 ### Known Limitations
 - Passenger queue can occasionally desync after boarding
 - Floors 6-10 defined in progression architecture but not yet populated with unique graphics
-- Mission system still being iterated
+- Mission difficulty scaling and tier gating not yet implemented
 - Offline ad doubling falls back to 2x immediately in browser
 
 ---

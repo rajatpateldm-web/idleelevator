@@ -21,6 +21,8 @@ import { registerSpawnPassenger as registerAdSpawn } from '../ads/adManager.js';
 import { getTenantTierProfile } from '../config/tenants.js';
 import { getEffectiveDemandModifiers } from './demandSystem.js';
 import { tickDebtDecay } from './reputationSystem.js';
+import { getCurrentPhase } from './daySystem.js';
+import { recordDailyFare, recordDailyTip, recordDailyPassengerServed } from './daySettlementSystem.js';
 import { isDevModeActive } from '../config/devConfig.js';
 
 let onHUDUpdateCallback = null;
@@ -49,16 +51,29 @@ export function spawnPassenger(scene) {
     if (!scene || !scene.add) return;
     if (passengerState.floorQueues[0].length >= TIMING_BALANCE.MAX_GROUND_QUEUE) return;
 
+    const phase = getCurrentPhase();
+    if (phase && phase.id === 'CLOSING') {
+        // Closing: stop spawning normal new passengers
+        return;
+    }
+
     const activeDestinations = [];
     buildingState.unlockedFloors.forEach(f => {
         if (f > 0 && buildingState.shops[f] && buildingState.shops[f].active) {
             const bt = getBusinessTypeForFloor(f);
             const demand = getEffectiveDemandModifiers(f);
             const weight = (bt ? bt.visitorFrequency : 1.0) * demand.trafficRateMultiplier;
-            const slots = Math.max(1, Math.round(weight * 4));
-            for (let s = 0; s < slots; s++) activeDestinations.push(f);
+            if (weight > 0) {
+                const slots = Math.max(1, Math.round(weight * 4));
+                for (let s = 0; s < slots; s++) activeDestinations.push(f);
+            }
         }
     });
+
+    if (phase && phase.id === 'OVERNIGHT' && activeDestinations.length === 0) {
+        // Overnight: normal businesses have zero traffic; do not spawn passengers if no 24h destination
+        return;
+    }
 
     let targetFloor = 0;
     const wantsKiosk = (Math.random() < TIMING_BALANCE.KIOSK_SPAWN_CHANCE) || (activeDestinations.length === 0);
@@ -170,6 +185,9 @@ export function handleLobbyKioskVisitor(scene, passenger) {
             const prestigeBonus = 1 + (playerState.prestigeTokens * ECONOMY_BALANCE.PRESTIGE_MULTIPLIER_PER_TOKEN);
             const earnedCoins = Math.round(ECONOMY_BALANCE.KIOSK_COINS * prestigeBonus);
             playerState.coins += earnedCoins;
+            playerState.totalCoinsEarnedLifetime += earnedCoins;
+            recordDailyFare(earnedCoins);
+            recordDailyPassengerServed();
             modifyBuildingRating(scene, ECONOMY_BALANCE.KIOSK_RATING_DELTA);
             if (onHUDUpdateCallback) onHUDUpdateCallback();
             playSound('coin');
@@ -217,6 +235,9 @@ export function transitionToShopDwell(scene, passenger) {
             passengerState.floorQueues[passenger.currentFloor].push(passenger);
             animateWalkTo(scene, passenger, getQueuePositionX(passenger.currentFloor, passengerState.floorQueues[passenger.currentFloor].length - 1), floorY[passenger.currentFloor] + 16, () => {
                 passenger.isWaiting = true;
+                if (!elevatorState.isMoving && !elevatorState.isBrokenDown && !elevatorState.isBoarding && elevatorState.currentFloor === passenger.currentFloor) {
+                    checkBoarding(scene);
+                }
             });
         });
     });
@@ -244,6 +265,12 @@ export function completeReturnJourney(scene, passenger) {
         playerState.specialPassengersTransported++;
     }
 
+    recordDailyFare(earnedCoins);
+    if (earnedTips > 0) {
+        recordDailyTip(earnedTips);
+    }
+    recordDailyPassengerServed();
+
     if (onHUDUpdateCallback) onHUDUpdateCallback();
 
     if (earnedTips > 0) {
@@ -255,6 +282,10 @@ export function completeReturnJourney(scene, passenger) {
     const badgeLabel = archetype.badge ? `${archetype.badge} ` : '';
     const rewardLabel = earnedTips > 0 ? `${badgeLabel}+${earnedCoins} 💰 +${earnedTips} 💎` : `${badgeLabel}+${earnedCoins} 💰`;
     showFloatingText(scene, passenger.x, passenger.y - 20, rewardLabel, archetype.badgeColor || (earnedTips > 0 ? '#00d2d3' : '#f1c40f'));
+    if (sessionState.serviceCombo >= 2 && isHappy) {
+        const comboColor = sessionState.serviceCombo >= 10 ? '#c084fc' : (sessionState.serviceCombo >= 5 ? '#f87171' : '#fbbf24');
+        showFloatingText(scene, passenger.x, passenger.y - 38, `⚡ COMBO x${sessionState.serviceCombo}`, comboColor);
+    }
 
     if (onMissionProgressCallback) {
         onMissionProgressCallback(scene, 'passengers', 1);
@@ -264,6 +295,28 @@ export function completeReturnJourney(scene, passenger) {
         }
         sessionState.consecutiveNoWalkout++;
         onMissionProgressCallback(scene, 'no_walkout', 1);
+
+        // Special passenger mission events
+        if (archetype.isSpecial) {
+            onMissionProgressCallback(scene, 'special_passengers', 1);
+        }
+        if (archetype.type === 'vip') {
+            onMissionProgressCallback(scene, 'vip_passengers', 1);
+        }
+        if (archetype.type === 'celebrity') {
+            onMissionProgressCallback(scene, 'celebrity_delivery', 1);
+        }
+        if (archetype.isRusher && (passenger.patience / passenger.maxPatience) > 0.5) {
+            onMissionProgressCallback(scene, 'rusher_bonus', 1);
+        }
+        if (archetype.type === 'investor') {
+            onMissionProgressCallback(scene, 'investor_served', 1);
+        }
+
+        // Day cycle Rush phase mission event — uses flag stamped at boarding time
+        if (passenger.pickedUpDuringRush) {
+            onMissionProgressCallback(scene, 'phase_passengers', 1);
+        }
     }
 
     // Gradual Reputation Debt recovery — one success tick per delivery
@@ -299,6 +352,25 @@ export function updatePassengers(delta) {
             }
         }
     }
+}
+
+export function clearAllPassengers() {
+    passengerState.allActivePassengers.forEach(p => {
+        if (p && p.scene && p.scene.tweens) {
+            p.scene.tweens.killTweensOf(p);
+        }
+        if (p && p.destroy) {
+            p.destroy();
+        }
+    });
+    passengerState.allActivePassengers = [];
+    passengerState.elevatorPassengers = [];
+    Object.keys(passengerState.floorQueues).forEach(f => {
+        passengerState.floorQueues[f] = [];
+    });
+    Object.keys(passengerState.floorOccupants).forEach(f => {
+        passengerState.floorOccupants[f] = [];
+    });
 }
 
 // Register callbacks with elevatorSystem and others

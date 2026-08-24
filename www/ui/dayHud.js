@@ -1,152 +1,182 @@
-// Day/Clock HUD — Phase Indicator Strip
+// Day/Clock & Unified Context Strip HUD Indicator (Row 3)
+// Reads the daySystem and mission API and displays a single unified Context Strip (Row 3):
+//   - Day / Phase / Countdown / Progress bar during regular gameplay
+//   - Active Random Event alert if an event is running
+//   - Mission Ready alert when an active mission is completed and ready to claim
 //
-// Placement: Fixed screen strip at y=112, below the event banner (y=98).
-//   Top bar: y=10–62  | Mission banner: y=63–85  | Event banner: y=88–108 (conditional)
-//   Day HUD: y=103–121  ← always visible, scrollFactor=0, non-interactive
-//
-// Updates: fed by the existing 1s COUNTDOWN_TICK_MS loop in game.js via tickDayHUD().
-// No new timers are created.
+// Updated once per second via tickDayHUD() called from game.js's 1s countdown loop.
 
+import { getCurrentDay, getCurrentPhase, getPhaseRemainingTime, getPhaseProgress, isDayActive } from '../systems/daySystem.js';
 import { createCrispText } from '../config/uiConfig.js';
-import {
-    getCurrentDay,
-    getCurrentPhase,
-    getPhaseRemainingTime,
-    getPhaseProgress,
-    isDayActive
-} from '../systems/daySystem.js';
+import { sessionState } from '../state/sessionState.js';
+import { playSound } from '../audio/audioManager.js';
+import { openMissionsModal } from './modals.js';
 
-// ─── Internal refs (kept module-local) ───────────────────────────────────────
+// ─── Internal References ──────────────────────────────────────────────────────
 
-let _hudContainer = null;
-let _dayLabel   = null; // "DAY 1"
-let _phaseLabel = null; // "🌅 Morning"
-let _timeLabel  = null; // "00:59"
-let _bar        = null; // progress bar fill
-let _barBg      = null; // progress bar background
-let _scene      = null;
+let _bg = null;
+let _dayLabelText = null;   // "DAY 1" or Mission Alert
+let _phaseLabelText = null; // "🌅 Morning"
+let _timerText = null;      // "07:42"
+let _progressBarBg = null;  // dark track
+let _progressBarFill = null;// coloured fill
 
-// Layout constants
-const HUD_Y      = 112; // screen-space y, scrollFactor:0
-const HUD_H      = 18;
-const HUD_W      = 344;
-const BAR_W_MAX  = 100; // max width of progress bar in logical px
-const DEPTH      = 115; // above event banner (120) but below modals (200)
+// Layout constants — Row 3 Context Strip placed at y=61.5 (height=18, Y: 52.5 - 70.5)
+const STRIP_Y = 61.5;
+const STRIP_H = 18;
+const STRIP_W = 352;
+const BAR_W = 54;
+const BAR_H = 4;
 
-// ─── Format helpers ───────────────────────────────────────────────────────────
+// ─── Phase Colour Palette ─────────────────────────────────────────────────────
 
-function _formatTime(seconds) {
-    const s = Math.max(0, Math.round(seconds));
-    const mm = String(Math.floor(s / 60)).padStart(2, '0');
-    const ss = String(s % 60).padStart(2, '0');
-    return `${mm}:${ss}`;
+const PHASE_COLORS = {
+    MORNING:      { text: '#fbbf24', bar: 0xfbbf24 },
+    MORNING_RUSH: { text: '#f97316', bar: 0xf97316 },
+    MIDDAY:       { text: '#facc15', bar: 0xfacc15 },
+    LUNCH_RUSH:   { text: '#fb923c', bar: 0xfb923c },
+    EVENING:      { text: '#c084fc', bar: 0xc084fc },
+    EVENING_RUSH: { text: '#f87171', bar: 0xf87171 },
+    CLOSING:      { text: '#94a3b8', bar: 0x94a3b8 },
+    OVERNIGHT:    { text: '#818cf8', bar: 0x818cf8 }
+};
+
+function _getPhaseColor(phaseId) {
+    return PHASE_COLORS[phaseId] || PHASE_COLORS.MORNING;
 }
 
-// ─── Create ───────────────────────────────────────────────────────────────────
+// ─── Formatting Helpers ───────────────────────────────────────────────────────
 
+function _formatMMSS(totalSeconds) {
+    const m = Math.floor(totalSeconds / 60);
+    const s = totalSeconds % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+// ─── Public API ───────────────────────────────────────────────────────────────
+
+/**
+ * Creates the Unified Context Strip HUD (Row 3). Called once from game.js create().
+ * All GameObjects use scrollFactor 0 and depth 1001/1002 for direct input & rendering.
+ */
 export function createDayHUD(scene) {
-    _scene = scene;
+    // Background strip (solid opaque)
+    _bg = scene.add.rectangle(180, STRIP_Y, STRIP_W, STRIP_H, 0x131924, 1.0)
+        .setStrokeStyle(1, 0x212b3b)
+        .setDepth(1001)
+        .setScrollFactor(0)
+        .setInteractive({ useHandCursor: true });
 
-    // Background pill
-    const bg = scene.add.rectangle(180, HUD_Y, HUD_W, HUD_H, 0x0d1117, 0.92)
-        .setDepth(DEPTH - 1).setScrollFactor(0);
-    bg.setStrokeStyle(1, 0x21262d);
-
-    // Day number label — left-anchored
-    _dayLabel = createCrispText(scene, 8, HUD_Y, 'DAY 1', {
-        category: 'SECONDARY_LABEL',
-        fontSize: 11,
-        color: '#58a6ff',
-        fontStyle: 'bold',
-        origin: [0, 0.5],
-        depth: DEPTH,
-        scrollFactor: 0
+    _bg.on('pointerdown', () => {
+        playSound('click');
+        openMissionsModal(scene);
     });
 
-    // Phase label — centre
-    _phaseLabel = createCrispText(scene, 136, HUD_Y, '🌅 Morning', {
-        category: 'SECONDARY_LABEL',
-        fontSize: 11,
-        color: '#f1c40f',
+    // DAY N / Mission Alert label — left side
+    _dayLabelText = createCrispText(scene, 14, STRIP_Y, 'DAY 1', {
+        fontSize: 10,
+        color: '#e2e8f0',
         fontStyle: 'bold',
-        origin: [0.5, 0.5],
-        depth: DEPTH,
-        scrollFactor: 0
+        depth: 1002,
+        scrollFactor: 0,
+        origin: [0, 0.5]
     });
 
-    // Countdown — right side
-    _timeLabel = createCrispText(scene, 252, HUD_Y, '01:00', {
-        category: 'SECONDARY_LABEL',
-        fontSize: 11,
+    // Phase emoji + label — centre-left
+    _phaseLabelText = createCrispText(scene, 64, STRIP_Y, '🌅 Morning', {
+        fontSize: 10,
+        color: '#fbbf24',
+        fontStyle: 'bold',
+        depth: 1002,
+        scrollFactor: 0,
+        origin: [0, 0.5]
+    });
+
+    // MM:SS countdown — right of phase label
+    _timerText = createCrispText(scene, 246, STRIP_Y, '08:00', {
+        fontSize: 10,
         color: '#cbd5e1',
         fontStyle: 'bold',
-        origin: [0.5, 0.5],
-        depth: DEPTH,
-        scrollFactor: 0
+        depth: 1002,
+        scrollFactor: 0,
+        origin: [0, 0.5]
     });
 
-    // Progress bar background
-    _barBg = scene.add.rectangle(305, HUD_Y, BAR_W_MAX, 7, 0x1e293b)
-        .setDepth(DEPTH).setScrollFactor(0);
-    _barBg.setStrokeStyle(1, 0x334155);
+    // Progress bar track (dark)
+    _progressBarBg = scene.add.rectangle(296, STRIP_Y, BAR_W, BAR_H, 0x212b3b)
+        .setDepth(1002)
+        .setScrollFactor(0)
+        .setOrigin(0, 0.5);
 
-    // Progress bar fill (origin left-aligned so width expansion goes right)
-    _bar = scene.add.rectangle(255, HUD_Y, 0, 5, 0x38bdf8)
-        .setOrigin(0, 0.5).setDepth(DEPTH + 1).setScrollFactor(0);
-
-    _hudContainer = scene.add.container(0, 0, [bg, _dayLabel, _phaseLabel, _timeLabel, _barBg, _bar])
-        .setDepth(DEPTH).setScrollFactor(0);
-
-    // Initial render
-    _refreshDisplay();
+    // Progress bar fill (coloured, will be resized each tick)
+    _progressBarFill = scene.add.rectangle(296, STRIP_Y, 0, BAR_H, 0xfbbf24)
+        .setDepth(1002)
+        .setScrollFactor(0)
+        .setOrigin(0, 0.5);
 }
 
-// ─── Tick (called from game.js countdown loop once/second) ────────────────────
-
+/**
+ * Updates the Unified Context Strip HUD.
+ * Called once per second from the existing COUNTDOWN_TICK_MS loop in game.js.
+ */
 export function tickDayHUD() {
-    if (!_hudContainer) return;
-    _refreshDisplay();
-}
+    if (!_bg) return;
 
-// ─── Internal display refresh ─────────────────────────────────────────────────
+    const visible = isDayActive();
+    _bg.setVisible(visible);
+    _dayLabelText.setVisible(visible);
 
-function _refreshDisplay() {
-    if (!isDayActive()) {
-        if (_phaseLabel) _phaseLabel.setText('—');
-        if (_timeLabel)  _timeLabel.setText('00:00');
-        if (_bar)        _bar.width = 0;
+    if (!visible) {
+        _phaseLabelText.setVisible(false);
+        _timerText.setVisible(false);
+        _progressBarBg.setVisible(false);
+        _progressBarFill.setVisible(false);
         return;
     }
 
-    const day   = getCurrentDay();
+    // 1. Check if any missions are ready to claim (highest priority notification)
+    const readyCount = sessionState.activeMissions ? sessionState.activeMissions.filter(m => m.completed && !m.claimed).length : 0;
+
+    if (readyCount > 0) {
+        _dayLabelText.setText(`🎁 ${readyCount} Mission${readyCount > 1 ? 's' : ''} Ready to Claim! (Tap to View)`).setColor('#5eead4');
+        _phaseLabelText.setVisible(false);
+        _timerText.setVisible(false);
+        _progressBarBg.setVisible(false);
+        _progressBarFill.setVisible(false);
+        return;
+    }
+
+    // 2. Check if an active random event is running (second priority)
+    if (sessionState.activeRandomEvent && sessionState.randomEventTimeRemaining > 0) {
+        _dayLabelText.setText(`⚡ ${sessionState.activeRandomEvent.title} (${sessionState.randomEventTimeRemaining}s)`).setColor('#facc15');
+        _phaseLabelText.setVisible(false);
+        _timerText.setVisible(false);
+        _progressBarBg.setVisible(false);
+        _progressBarFill.setVisible(false);
+        return;
+    }
+
+    // 3. Default Day / Phase clock display
+    _phaseLabelText.setVisible(true);
+    _timerText.setVisible(true);
+    _progressBarBg.setVisible(true);
+    _progressBarFill.setVisible(true);
+
+    const day = getCurrentDay();
     const phase = getCurrentPhase();
-    const rem   = getPhaseRemainingTime();
-    const prog  = getPhaseProgress();
+    const remaining = getPhaseRemainingTime();
+    const progress = getPhaseProgress();
 
-    if (_dayLabel)   _dayLabel.setText(`DAY ${day}`);
+    if (!phase) return;
 
-    if (phase) {
-        const phaseStr = `${phase.emoji} ${phase.label}`;
-        if (_phaseLabel) {
-            _phaseLabel.setText(phaseStr);
-            // Colour shift for closing phase
-            _phaseLabel.setColor(phase.id === 'CLOSING' ? '#a78bfa' : '#f1c40f');
-        }
-    }
+    const colors = _getPhaseColor(phase.id);
 
-    if (_timeLabel)  _timeLabel.setText(_formatTime(rem));
+    _dayLabelText.setText(`DAY ${day}`).setColor('#e2e8f0');
+    const displayLabel = (phase.id === 'CLOSING' || phase.id === 'OVERNIGHT') ? phase.label.toUpperCase() : phase.label;
+    _phaseLabelText.setText(`${phase.emoji} ${displayLabel}`).setColor(colors.text);
+    _timerText.setText(_formatMMSS(remaining));
 
-    if (_bar) {
-        // Bar origin is left-edge at x=255, max right edge at 255+BAR_W_MAX=355
-        const fillW = Math.round(BAR_W_MAX * prog);
-        _bar.width = fillW;
-        // Colour: green → amber → purple as phase matures
-        if (prog < 0.5) {
-            _bar.fillColor = 0x38bdf8;  // sky blue — early phase
-        } else if (prog < 0.8) {
-            _bar.fillColor = 0xfbbf24;  // amber — mid phase
-        } else {
-            _bar.fillColor = 0xf87171;  // red — phase almost done
-        }
-    }
+    const fillW = Math.round(BAR_W * progress);
+    _progressBarFill.setSize(fillW, BAR_H);
+    _progressBarFill.setFillStyle(colors.bar);
 }
