@@ -27,7 +27,7 @@ export function modifyBuildingRating(scene, delta) {
     );
     if (sessionState.ratingText) {
         const tier = getReputationTier();
-        sessionState.ratingText.setText(`⭐ ${buildingState.buildingRating.toFixed(1)} / 5.0\n${tier.label}`).setColor(tier.color);
+        sessionState.ratingText.setText(`⭐ ${buildingState.buildingRating.toFixed(1)}`).setColor(tier.color);
     }
     saveGameData();
 }

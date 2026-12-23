@@ -42,7 +42,15 @@ export const MISSION_TEMPLATES = [
     { type: 'rent', desc: 'Collect 3 rent payments', target: 3, rewardCoins: 70, rewardTips: 4 },
     { type: 'passengers_quick', desc: 'Transport 15 passengers', target: 15, rewardCoins: 110, rewardTips: 8 },
     { type: 'coins_burst', desc: 'Earn 250 coins', target: 250, rewardCoins: 140, rewardTips: 10 },
-    { type: 'tips_vip', desc: 'Earn 8 tips', target: 8, rewardCoins: 120, rewardTips: 10 }
+    { type: 'tips_vip', desc: 'Earn 8 tips', target: 8, rewardCoins: 120, rewardTips: 10 },
+
+    // Special Passenger & Day Cycle Missions
+    { type: 'special_passengers', desc: 'Transport 3 special passengers', target: 3, rewardCoins: 130, rewardTips: 10 },
+    { type: 'vip_passengers', desc: 'Transport 2 VIPs', target: 2, rewardCoins: 140, rewardTips: 12 },
+    { type: 'celebrity_delivery', desc: 'Deliver a Celebrity safely', target: 1, rewardCoins: 160, rewardTips: 14 },
+    { type: 'rusher_bonus', desc: 'Deliver 2 Rushers with >50% patience', target: 2, rewardCoins: 150, rewardTips: 12 },
+    { type: 'investor_served', desc: 'Serve an Investor', target: 1, rewardCoins: 135, rewardTips: 11 },
+    { type: 'phase_passengers', desc: 'Transport 5 during a Rush hour', target: 5, rewardCoins: 145, rewardTips: 12 }
 ];
 
 // Controlled Random Events Definitions

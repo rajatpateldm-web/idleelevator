@@ -1,4 +1,4 @@
-// Fixed HUD Header, Sub-Banners, and Mission Progress UI
+// Fixed Master Screen-Space HUD Architecture (3 Dedicated Fixed Rows)
 import { playerState } from '../state/playerState.js';
 import { buildingState } from '../state/buildingState.js';
 import { sessionState } from '../state/sessionState.js';
@@ -6,7 +6,8 @@ import { ECONOMY_BALANCE } from '../config/economy.js';
 import { playSound } from '../audio/audioManager.js';
 import { showFloatingText } from './floatingText.js';
 import { saveGameData, initDefaultMissions, registerHUDUpdater as registerSaveHUD, registerMissionProgressUpdater } from '../save/saveManager.js';
-import { openMissionsModal, openHQManagementModal, openDevEventsModal, registerHUDUpdater as registerModalHUD } from './modals.js';
+import { openMissionsModal, openHQManagementModal, registerHUDUpdater as registerModalHUD } from './modals.js';
+import { showPauseMenu } from './navigationMenus.js';
 import { createBottomUpgradePanel, registerHUDUpdater as registerUpgradeHUD } from './upgradePanel.js';
 import { createDevButton, registerDevHUDUpdater } from './devPanel.js';
 import { registerHUDUpdater as registerStairsHUD, registerModifyRating } from '../world/stairs.js';
@@ -15,6 +16,26 @@ import { registerHUDUpdater as registerShopHUD, registerMissionProgress as regis
 import { registerHUDUpdater as registerPassengerHUD, registerMissionProgress as registerPassengerMission } from '../systems/passengerSystem.js';
 import { registerHUDUpdater as registerAdHUD } from '../ads/adManager.js';
 import { modifyBuildingRating, getReputationTier } from '../systems/ratingSystem.js';
+import { tickDayHUD } from './dayHud.js';
+import { createCrispText } from '../config/uiConfig.js';
+
+// ==============================================================================
+// FIXED ROW GEOMETRY (360x640 logical canvas)
+// ==============================================================================
+export const HUD_CONTENT_LEFT = 14;
+export const ICON_BOX_SIZE = 16;
+
+export const ROW1_TOP = 0;
+export const ROW1_BOTTOM = 28;
+export const ROW1_CENTER_Y = 14;
+
+export const ROW2_TOP = 28;
+export const ROW2_BOTTOM = 51;
+export const ROW2_CENTER_Y = 39.5;
+
+export const ROW3_TOP = 51;
+export const ROW3_BOTTOM = 72;
+export const ROW3_CENTER_Y = 61.5;
 
 export function getMissionBannerString() {
     initDefaultMissions();
@@ -30,31 +51,16 @@ export function getMissionBannerString() {
 }
 
 export function updateHUD() {
-    if (sessionState.coinText) sessionState.coinText.setText(`💰 ${playerState.coins}`);
-    if (sessionState.tipText) sessionState.tipText.setText(`💎 ${playerState.tips}`);
+    if (sessionState.coinText) sessionState.coinText.setText(`${playerState.coins}`);
+    if (sessionState.tipText) sessionState.tipText.setText(`${playerState.tips}`);
     if (sessionState.ratingText) {
         const tier = getReputationTier();
-        sessionState.ratingText.setText(`⭐ ${buildingState.buildingRating.toFixed(1)} / 5.0\n${tier.label}`).setColor(tier.color);
+        sessionState.ratingText.setText(`${buildingState.buildingRating.toFixed(1)} ${tier.label}`).setColor(tier.color);
     }
-    if (sessionState.objectiveBannerText) sessionState.objectiveBannerText.setText(getMissionBannerString());
-
-    if (sessionState.serviceComboText) {
-        if (sessionState.serviceCombo >= 1) {
-            const coinPct = Math.min(
-                Math.round(ECONOMY_BALANCE.MAX_COMBO_COIN_BONUS * 100),
-                Math.round(sessionState.serviceCombo * ECONOMY_BALANCE.COMBO_COIN_BONUS_PER_LEVEL * 100)
-            );
-            const tipPct = Math.min(
-                Math.round(ECONOMY_BALANCE.MAX_COMBO_TIP_BONUS * 100),
-                Math.round(sessionState.serviceCombo * ECONOMY_BALANCE.COMBO_TIP_BONUS_PER_LEVEL * 100)
-            );
-            const icon = sessionState.serviceCombo >= 10 ? '⚡' : (sessionState.serviceCombo >= 5 ? '🔥' : '✨');
-            sessionState.serviceComboText.setText(`${icon} COMBO x${sessionState.serviceCombo}\n+${coinPct}% 💰 | +${tipPct}% 💎`).setVisible(true);
-            sessionState.serviceComboText.setColor(sessionState.serviceCombo >= 10 ? '#c084fc' : (sessionState.serviceCombo >= 5 ? '#f87171' : '#fbbf24'));
-        } else {
-            sessionState.serviceComboText.setVisible(false);
-        }
+    if (sessionState.hqBtnText) {
+        sessionState.hqBtnText.setText(`🏢 Lv.${playerState.skyscraperLevel}`);
     }
+    tickDayHUD();
 }
 
 export function updateMissionProgress(scene, eventType, amount = 1) {
@@ -98,156 +104,208 @@ export function updateMissionProgress(scene, eventType, amount = 1) {
                     showFloatingText(scene, 180, 110, `🎯 Mission Ready: ${m.desc}!`, '#2ecc71');
                 }
                 changed = true;
+            } else if (
+                (m.type === 'special_passengers' && eventType === 'special_passengers') ||
+                (m.type === 'vip_passengers' && eventType === 'vip_passengers') ||
+                (m.type === 'celebrity_delivery' && eventType === 'celebrity_delivery') ||
+                (m.type === 'rusher_bonus' && eventType === 'rusher_bonus') ||
+                (m.type === 'investor_served' && eventType === 'investor_served') ||
+                (m.type === 'phase_passengers' && eventType === 'phase_passengers')
+            ) {
+                m.progress += amount;
+                if (m.progress >= m.target) {
+                    m.progress = m.target;
+                    m.completed = true;
+                    playSound('tip');
+                    showFloatingText(scene, 180, 110, `🎯 Mission Ready: ${m.desc}!`, '#2ecc71');
+                }
+                changed = true;
             }
         }
     });
 
     if (changed) {
-        if (sessionState.objectiveBannerText) sessionState.objectiveBannerText.setText(getMissionBannerString());
+        tickDayHUD();
         saveGameData();
     }
 }
 
-import { createCrispText, responsiveFontSize, getTouchBounds } from '../config/uiConfig.js';
+/**
+ * Creates an internally aligned status component with a fixed-size icon slot
+ * and perfectly vertically centered text on centerY.
+ */
+function layoutHudStat(scene, startX, centerY, icon, initialValue, textConfig = {}, iconBoxSize = ICON_BOX_SIZE) {
+    // 1. Icon centered in fixed slot with per-icon Y offset
+    const iconCenterX = startX + iconBoxSize / 2;
+    const iconYOffset = textConfig.iconYOffset || 0;
 
-export function createPinnedHUD(scene) {
-    // 1. Pinned Background Top Bar
-    const topBar = scene.add.rectangle(180, 36, 344, 52, 0x161b22, 0.95).setDepth(100).setScrollFactor(0);
-    topBar.setStrokeStyle(1.5, 0x30363d);
+    const iconObj = createCrispText(scene, iconCenterX, centerY + iconYOffset, icon, {
+        fontSize: textConfig.iconFontSize || 12,
+        align: 'center',
+        padding: textConfig.iconPadding || { x: 0, y: 0 },
+        depth: 1001,
+        scrollFactor: 0,
+        origin: 0.5
+    });
 
-    // 2. Economy Stats
-    sessionState.coinText = createCrispText(scene, 14, 20, `💰 ${playerState.coins}`, {
-        category: 'PRIMARY',
-        fontSize: 14,
+    // 2. Value text starting immediately after icon slot with shared centerY
+    const valueStartX = startX + iconBoxSize + 2;
+    const valObj = createCrispText(scene, valueStartX, centerY, String(initialValue), {
+        category: textConfig.category || 'SECONDARY_LABEL',
+        fontSize: textConfig.fontSize || 11.5,
+        color: textConfig.color || '#ffffff',
+        fontStyle: 'bold',
+        padding: textConfig.padding || { x: 2, y: 0 },
+        depth: 1001,
+        scrollFactor: 0,
+        origin: [0, 0.5]
+    });
+
+    // Intercept setText to cleanly strip leading emojis if passed by external callers
+    const origSetText = valObj.setText.bind(valObj);
+    valObj.setText = function (newVal) {
+        const cleaned = typeof newVal === 'string' ? newVal.replace(/^(💰|💎|⭐)\s*/, '') : String(newVal);
+        return origSetText(cleaned);
+    };
+
+    return {
+        iconObj,
+        valObj
+    };
+}
+
+/**
+ * ROW 1 — BUILDING STATUS (Fixed Y: ROW1_TOP - ROW1_BOTTOM, center Y = ROW1_CENTER_Y = 14)
+ * Contains ONLY: [ 💰 COINS ] [ 💎 DIAMONDS ] [ ⭐ RATING ]
+ */
+function layoutRow1(scene) {
+    // 1. Coins (starts at HUD_CONTENT_LEFT = 14)
+    const coinStat = layoutHudStat(scene, HUD_CONTENT_LEFT, ROW1_CENTER_Y, '💰', playerState.coins, {
+        category: 'SECONDARY_LABEL',
+        fontSize: 11.5,
         color: '#ffdf5d',
-        fontStyle: 'bold',
-        depth: 101,
-        scrollFactor: 0
+        iconFontSize: 12,
+        iconYOffset: 2,
+        padding: { x: 2, y: 0 }
     });
+    sessionState.coinText = coinStat.valObj;
 
-    sessionState.tipText = createCrispText(scene, 14, 40, `💎 ${playerState.tips}`, {
+    // 2. Diamonds (starts at x = 88)
+    const tipStat = layoutHudStat(scene, 88, ROW1_CENTER_Y, '💎', playerState.tips, {
         category: 'SECONDARY_LABEL',
-        fontSize: 12,
+        fontSize: 11.5,
         color: '#58a6ff',
-        fontStyle: 'bold',
-        depth: 101,
-        scrollFactor: 0
+        iconFontSize: 12,
+        iconYOffset: 0,
+        padding: { x: 2, y: 0 }
     });
+    sessionState.tipText = tipStat.valObj;
 
-    // 3. Skyscraper Rating & Reputation Tier
+    // 3. Rating (starts at x = 148)
     const initTier = getReputationTier();
-    sessionState.ratingText = createCrispText(scene, 120, 20, `⭐ ${buildingState.buildingRating.toFixed(1)} / 5.0\n${initTier.label}`, {
+    const ratingStat = layoutHudStat(scene, 148, ROW1_CENTER_Y, '⭐', `${buildingState.buildingRating.toFixed(1)} ${initTier.label}`, {
         category: 'SECONDARY_LABEL',
-        fontSize: 11,
+        fontSize: 11.5,
         color: initTier.color,
-        fontStyle: 'bold',
-        align: 'left',
-        depth: 101,
-        scrollFactor: 0
+        iconFontSize: 12,
+        iconYOffset: 1,
+        padding: { x: 2, y: 0 }
     });
+    sessionState.ratingText = ratingStat.valObj;
+}
 
-    // 4. Service Combo Multiplier Text
-    sessionState.serviceComboText = createCrispText(scene, 185, 20, '', {
-        category: 'SECONDARY_LABEL',
-        fontSize: 11,
-        color: '#ff9f43',
-        fontStyle: 'bold',
-        align: 'left',
-        depth: 101,
-        scrollFactor: 0
-    });
-    sessionState.serviceComboText.setVisible(false);
-
-    // 5. Action Buttons (Missions, HQ, Audio, Dev)
-    const missionsBtn = scene.add.rectangle(242, 36, 44, 40, 0x238636, 0.9).setDepth(101).setScrollFactor(0).setInteractive({ useHandCursor: true });
-    missionsBtn.setStrokeStyle(1.2, 0x2ea043);
-    createCrispText(scene, 242, 36, '📋\nTASKS', {
+/**
+ * ROW 2 — ACTION CONTROLS (Fixed Y: ROW2_TOP - ROW2_BOTTOM, center Y = ROW2_CENTER_Y = 39.5)
+ * Contains ONLY: [ 📋 TASKS ] [ 🏢 Lv.1 / HQ ] [ ⏸ PAUSE ]
+ */
+function layoutRow2(scene) {
+    // 1. TASKS Button (center x=190, w=74, h=22) - Touch hitArea is 80x38
+    const tasksBtnBg = scene.add.rectangle(190, ROW2_CENTER_Y, 74, 22, 0x238636, 1.0)
+        .setStrokeStyle(1.2, 0x2ea043)
+        .setDepth(1001)
+        .setScrollFactor(0);
+    tasksBtnBg.setInteractive(new Phaser.Geom.Rectangle(-3, -8, 80, 38), Phaser.Geom.Rectangle.Contains, { useHandCursor: true });
+    
+    createCrispText(scene, 190, ROW2_CENTER_Y, '📋 TASKS', {
         category: 'PRIMARY_BUTTON',
-        fontSize: 11,
+        fontSize: 10.5,
         color: '#ffffff',
         align: 'center',
         fontStyle: 'bold',
-        origin: 0.5,
-        depth: 102,
-        scrollFactor: 0
+        depth: 1002,
+        scrollFactor: 0,
+        origin: 0.5
     });
-    missionsBtn.on('pointerdown', () => {
+    tasksBtnBg.on('pointerdown', () => {
         playSound('click');
         openMissionsModal(scene);
     });
 
-    // HQ Button
-    const hqBtn = scene.add.rectangle(292, 36, 50, 40, 0x1f6feb, 0.9).setDepth(101).setScrollFactor(0).setInteractive({ useHandCursor: true });
-    hqBtn.setStrokeStyle(1.2, 0x58a6ff);
-    createCrispText(scene, 292, 36, `🏢\nLv.${playerState.skyscraperLevel}`, {
+    // 2. HQ Button (center x=265, w=64, h=22) - Touch hitArea is 70x38
+    const hqBtnBg = scene.add.rectangle(265, ROW2_CENTER_Y, 64, 22, 0x1f6feb, 1.0)
+        .setStrokeStyle(1.2, 0x58a6ff)
+        .setDepth(1001)
+        .setScrollFactor(0);
+    hqBtnBg.setInteractive(new Phaser.Geom.Rectangle(-3, -8, 70, 38), Phaser.Geom.Rectangle.Contains, { useHandCursor: true });
+    
+    sessionState.hqBtnText = createCrispText(scene, 265, ROW2_CENTER_Y, `🏢 Lv.${playerState.skyscraperLevel}`, {
         category: 'PRIMARY_BUTTON',
-        fontSize: 11,
+        fontSize: 10.5,
         color: '#ffffff',
         align: 'center',
         fontStyle: 'bold',
-        origin: 0.5,
-        depth: 102,
-        scrollFactor: 0
+        depth: 1002,
+        scrollFactor: 0,
+        origin: 0.5
     });
-    hqBtn.on('pointerdown', () => {
+    hqBtnBg.on('pointerdown', () => {
         playSound('click');
         openHQManagementModal(scene);
     });
 
-    // Sound Toggle Button with minimum 40x40 touch hit target
-    const soundTouchBounds = getTouchBounds(24, 24, 40);
-    const soundContainer = scene.add.container(338, 36).setDepth(102).setScrollFactor(0);
-    const soundBg = scene.add.rectangle(0, 0, soundTouchBounds.hitWidth, soundTouchBounds.hitHeight, 0x000000, 0.001)
-        .setInteractive(soundTouchBounds.hitArea, Phaser.Geom.Rectangle.Contains, { useHandCursor: true });
-
-    sessionState.soundToggleBtn = createCrispText(scene, 0, 0, sessionState.isAudioMuted ? '🔇' : '🔊', {
-        fontSize: 18,
+    // 3. PAUSE Button (center x=328, w=38, h=22) - Touch hitArea is 42x38
+    const pauseBtnBg = scene.add.rectangle(328, ROW2_CENTER_Y, 38, 22, 0x21262d, 1.0)
+        .setStrokeStyle(1.2, 0x484f58)
+        .setDepth(1001)
+        .setScrollFactor(0);
+    pauseBtnBg.setInteractive(new Phaser.Geom.Rectangle(-2, -8, 42, 38), Phaser.Geom.Rectangle.Contains, { useHandCursor: true });
+    
+    createCrispText(scene, 328, ROW2_CENTER_Y, '⏸️', {
+        fontSize: 13,
+        depth: 1002,
+        scrollFactor: 0,
         origin: 0.5
     });
-
-    soundContainer.add([soundBg, sessionState.soundToggleBtn]);
-
-    soundBg.on('pointerdown', () => {
-        sessionState.isAudioMuted = !sessionState.isAudioMuted;
-        sessionState.soundToggleBtn.setText(sessionState.isAudioMuted ? '🔇' : '🔊');
-        if (!sessionState.isAudioMuted) playSound('click');
-        saveGameData();
-    });
-
-    // Mission / Goals Banner (Pinned sub-header)
-    const objBg = scene.add.rectangle(180, 74, 344, 22, 0x0f172a, 0.95).setDepth(100).setScrollFactor(0).setInteractive({ useHandCursor: true });
-    objBg.setStrokeStyle(1, 0x14b8a6);
-    sessionState.objectiveBannerText = createCrispText(scene, 180, 74, getMissionBannerString(), {
-        category: 'SECONDARY_LABEL',
-        fontSize: 11,
-        color: '#5eead4',
-        fontStyle: 'bold',
-        origin: 0.5,
-        depth: 101,
-        scrollFactor: 0
-    });
-
-    objBg.on('pointerdown', () => {
+    pauseBtnBg.on('pointerdown', () => {
         playSound('click');
-        openMissionsModal(scene);
+        showPauseMenu(scene);
     });
+}
 
-    // Active Random Event Pinned Banner
-    const eventBannerBg = scene.add.rectangle(180, 98, 344, 20, 0x18181b, 0.95).setScrollFactor(0);
-    eventBannerBg.setStrokeStyle(1.2, 0xf59e0b);
-    sessionState.eventBannerText = createCrispText(scene, 180, 98, '', {
-        category: 'SECONDARY_LABEL',
-        fontSize: 10.5,
-        color: '#facc15',
-        fontStyle: 'bold',
-        origin: 0.5,
-        scrollFactor: 0
-    });
-    sessionState.eventBannerContainer = scene.add.container(0, 0, [eventBannerBg, sessionState.eventBannerText]).setDepth(120).setVisible(false);
+/**
+ * Creates the Master Fixed Screen-Space HUD Layer (Rows 1, 2, and bottom upgrade panel)
+ */
+export function createPinnedHUD(scene) {
+    // 1. Solid Opaque Safe Area Background (Y = 0 to 72, depth = 1000)
+    // Completely covers the top 72px so scrollable world never renders underneath or through
+    const hudBg = scene.add.rectangle(180, 36, 360, 72, 0x0a0d14, 1.0)
+        .setDepth(1000)
+        .setScrollFactor(0);
 
-    // Development Mode Badge Button (Isolated)
+    const hudBorder = scene.add.rectangle(180, 71.5, 360, 1, 0x30363d, 1.0)
+        .setDepth(1000)
+        .setScrollFactor(0);
+
+    // 2. ROW 1 — BUILDING STATUS
+    layoutRow1(scene);
+
+    // 3. ROW 2 — ACTION CONTROLS (TASKS, HQ, PAUSE)
+    layoutRow2(scene);
+
+    // Development Mode Badge Button (Depth 1003, unobtrusive in top margin at x=44, y=7)
     createDevButton(scene);
 
+    // Bottom Upgrade Panel
     createBottomUpgradePanel(scene);
 }
 

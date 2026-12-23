@@ -10,6 +10,7 @@ import { TIMING_BALANCE } from '../config/timing.js';
 import { playSound } from '../audio/audioManager.js';
 import { showFloatingText } from '../ui/floatingText.js';
 import { restoreDayNumber, getCurrentDay } from '../systems/daySystem.js';
+import { getLastRentCollectedDay, getDailyLedger, restoreDaySettlementState, registerDaySettlementMissionProgress } from '../systems/daySettlementSystem.js';
 
 export function createMissionInstance(templateIndex) {
     const tmpl = MISSION_TEMPLATES[templateIndex % MISSION_TEMPLATES.length];
@@ -103,6 +104,8 @@ export function loadSavedData() {
                 buildingState.buildingRating = TIMING_BALANCE.DEFAULT_RATING;
             }
             if (typeof data.isAudioMuted === 'boolean') sessionState.isAudioMuted = data.isAudioMuted;
+            if (typeof data.isMusicMuted === 'boolean') sessionState.isMusicMuted = data.isMusicMuted;
+            if (typeof data.isVibrationEnabled === 'boolean') sessionState.isVibrationEnabled = data.isVibrationEnabled;
 
             if (Array.isArray(data.unlockedFloors) && data.unlockedFloors.length > 0) {
                 buildingState.unlockedFloors = data.unlockedFloors;
@@ -140,6 +143,12 @@ export function loadSavedData() {
 
             // Day cycle — restore day counter; phase always restarts from MORNING on load
             restoreDayNumber(data.currentDay || 1);
+
+            // Daily rent settlement state — backward compatible, defaults safely
+            restoreDaySettlementState(
+                typeof data.lastRentCollectedDay === 'number' ? data.lastRentCollectedDay : 0,
+                data.dailyStats || null
+            );
 
             if (data.shops && typeof data.shops === 'object') {
                 Object.keys(data.shops).forEach(f => {
@@ -179,6 +188,8 @@ export function saveGameData() {
         tips: playerState.tips,
         buildingRating: buildingState.buildingRating,
         isAudioMuted: sessionState.isAudioMuted,
+        isMusicMuted: sessionState.isMusicMuted,
+        isVibrationEnabled: sessionState.isVibrationEnabled,
         unlockedFloors: buildingState.unlockedFloors,
         capacityLevel: elevatorState.capacityLevel,
         speedLevel: elevatorState.speedLevel,
@@ -195,11 +206,81 @@ export function saveGameData() {
         shops: savedShops,
         reputationDebt: buildingState.reputationDebt || 0,
         _debtDecaySuccessCounter: buildingState._debtDecaySuccessCounter || 0,
-        currentDay: getCurrentDay()
+        currentDay: getCurrentDay(),
+        lastRentCollectedDay: getLastRentCollectedDay(),
+        dailyStats: getDailyLedger()
     };
     if (typeof localStorage !== 'undefined' && localStorage.setItem) {
         localStorage.setItem('elevator_idle_save', JSON.stringify(data));
     }
+}
+
+export function hasExistingSave() {
+    if (typeof localStorage === 'undefined' || !localStorage.getItem) return false;
+    return !!localStorage.getItem('elevator_idle_save');
+}
+
+export function resetGameState() {
+    if (typeof localStorage !== 'undefined' && localStorage.removeItem) {
+        localStorage.removeItem('elevator_idle_save');
+    }
+
+    // Reset player state
+    playerState.coins = 0;
+    playerState.tips = 0;
+    playerState.prestigeTokens = 0;
+    playerState.skyscraperLevel = 1;
+    playerState.totalPassengersServedLifetime = 0;
+    playerState.totalCoinsEarnedLifetime = 0;
+    playerState.specialPassengersTransported = 0;
+    playerState.maxServiceComboLifetime = 0;
+    playerState.currentElevatorModelIndex = 0;
+    playerState.lastSavedTimestamp = Date.now();
+
+    // Reset building state
+    buildingState.unlockedFloors = [0, 1, 2];
+    buildingState.buildingRating = TIMING_BALANCE.DEFAULT_RATING;
+    buildingState.reputationDebt = 0;
+    buildingState._debtDecaySuccessCounter = 0;
+    buildingState.shops = {
+        1: { name: 'BOUTIQUE CAFE', desc: '☕ Coffee & Pastry', tier: 'Standard', rent: 2, active: true, contractTime: 300, gracePeriod: 60, businessType: 'CAFE', uiContainer: null, timerText: null },
+        2: { name: 'TECH CORP HQ', desc: '🏢 Suite 201', tier: 'Premium', rent: 6, active: true, contractTime: 450, gracePeriod: 60, businessType: 'OFFICE', uiContainer: null, timerText: null },
+        3: { name: 'FITNESS ARENA', desc: '🏋️ Luxury Gym', tier: 'Luxury', rent: 12, active: false, contractTime: 0, gracePeriod: 60, businessType: 'GYM', uiContainer: null, timerText: null },
+        4: { name: 'SKYLINE FINANCIAL', desc: '💎 Penthouse Fund', tier: 'VIP', rent: 25, active: false, contractTime: 0, gracePeriod: 60, businessType: 'LUXURY', uiContainer: null, timerText: null },
+        5: { name: 'STARLIGHT ASTRONOMY', desc: '🔭 Panoramic Lounge', tier: 'VIP', rent: 45, active: false, contractTime: 0, gracePeriod: 60, businessType: 'LUXURY', uiContainer: null, timerText: null }
+    };
+
+    // Reset elevator state
+    elevatorState.capacityLevel = 1;
+    elevatorState.speedLevel = 1;
+    elevatorState.elevatorCapacity = CAPACITY_VALUES[0];
+    elevatorState.moveDuration = SPEED_VALUES[0];
+    elevatorState.currentFloor = 0;
+    elevatorState.isMoving = false;
+    elevatorState.isBoarding = false;
+    elevatorState.isBrokenDown = false;
+    elevatorState.isRepairing = false;
+    elevatorState.passengersTransported = 0;
+
+    // Reset session state
+    sessionState.serviceCombo = 0;
+    sessionState.isComboPaused = false;
+    sessionState.operatorTimeLeft = 0;
+    sessionState.isOperatorActive = false;
+    sessionState.investorBoostTimeRemaining = 0;
+    sessionState.activeRandomEvent = null;
+    sessionState.randomEventTimeRemaining = 0;
+    sessionState.activeMissions = [];
+    sessionState.consecutiveNoWalkout = 0;
+    sessionState.offlinePendingEarnings = null;
+    initDefaultMissions();
+
+    // Reset day counter to 1 and settlement state
+    restoreDayNumber(1);
+    restoreDaySettlementState(0, null);
+
+    // Save initial fresh state
+    saveGameData();
 }
 
 // Callback hook for HUD update after saving or collecting
@@ -213,6 +294,12 @@ let onMissionProgressCallback = null;
 export function registerMissionProgressUpdater(fn) {
     onMissionProgressCallback = fn;
 }
+
+registerDaySettlementMissionProgress((scene, type, amount) => {
+    if (onMissionProgressCallback) {
+        onMissionProgressCallback(scene, type, amount);
+    }
+});
 
 // Callback hook for opening offline modal
 let onOpenOfflineModalCallback = null;

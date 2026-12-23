@@ -15,6 +15,11 @@ export function registerOpenBreakdownModal(fn) {
     onOpenBreakdownModalCallback = fn;
 }
 
+let onCheckBoardingCallback = null;
+export function registerCheckBoarding(fn) {
+    onCheckBoardingCallback = fn;
+}
+
 export function checkElevatorWear(scene) {
     elevatorState.passengersTransported++;
     if (elevatorState.passengersTransported >= elevatorState.passengersUntilBreakdown && !elevatorState.isBrokenDown && !elevatorState.isRepairing) {
@@ -109,6 +114,9 @@ export function completeRepair(scene) {
 
     const curY = floorY[elevatorState.currentFloor] || 320;
     showFloatingText(scene, 145, curY - 40, '✅ LIFT RESTORED!', '#2ecc71');
+
+    // Trigger boarding check now that lift is operational
+    if (onCheckBoardingCallback) onCheckBoardingCallback(scene);
 }
 
 // Connect completeRepair to adManager

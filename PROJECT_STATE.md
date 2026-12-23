@@ -25,10 +25,13 @@ v0.4.0
 - Tenant -> Passenger feedback loop system (data-driven tier modifiers, expectation/patience scaling, fare/tip multipliers, archetype weighting)
 - Daily Building Cycle Engine (data-driven Morning/Rushes/Closing state machine, 1s tick synchronization)
 - Day HUD (fixed screen Clock/Phase Indicator Strip, MM:SS countdown, responsive progress bar)
+- Special passenger missions (VIP, Celebrity, Rusher, Investor, Rush-hour delivery, generic special — 14 total mission types)
+- Rush hour demand modifiers (Phase 2 traffic multipliers — Morning Rush x1.4, Lunch Rush x1.6, Evening Rush x1.4, archetype biasing)
+- Master Fixed Screen-Space HUD Architecture (3-row fixed layout, 100% opaque safe area background, depth 1000+, zero world overlap/bleed-through during camera scrolling)
 
 ## Currently Building
 
-Special passengers & missions
+(Nothing in progress)
 
 ## Known Bugs
 
@@ -43,6 +46,5 @@ Special passengers & missions
 
 ## Next
 
-1. Integrate Day Cycle Rush modifiers to demand system (Phase 2 traffic multipliers)
-2. Finish missions
-3. Add special passengers
+1. Mission difficulty scaling and tier gating
+2. Timed missions and daily challenge rotation

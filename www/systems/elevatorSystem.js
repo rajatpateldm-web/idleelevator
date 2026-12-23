@@ -6,8 +6,9 @@ import { sessionState } from '../state/sessionState.js';
 import { playSound } from '../audio/audioManager.js';
 import { openElevatorDoors, closeElevatorDoors, updateCapacityLed } from '../entities/elevator.js';
 import { animateWalkTo, updateQueueDisplay } from '../entities/passenger.js';
-import { checkElevatorWear } from './breakdownSystem.js';
+import { checkElevatorWear, registerCheckBoarding as registerBreakdownCheckBoarding } from './breakdownSystem.js';
 import { runOperatorAI, registerMoveElevator, registerCheckBoarding } from './operatorSystem.js';
+import { getCurrentPhase } from './daySystem.js';
 
 let onTransitionToShopDwellCallback = null;
 export function registerTransitionToShopDwell(fn) {
@@ -37,21 +38,58 @@ export function updatePassengersInsideElevator() {
     updateCapacityLed();
 }
 
-export function checkBoarding(scene) {
-    if (elevatorState.isBrokenDown || elevatorState.isBoarding) return;
-    const queue = passengerState.floorQueues[elevatorState.currentFloor];
-    if (!queue) return;
+import { isDevModeActive } from '../config/devConfig.js';
 
-    if (queue.length === 0 || passengerState.elevatorPassengers.length >= elevatorState.elevatorCapacity) {
+let _lastRejectionLog = {};
+
+function logBoardingRejection(passenger, reason, currentQueueLen) {
+    if (!isDevModeActive()) return;
+    const pId = passenger ? (passenger.id || `${passenger.archetype?.type || 'unknown'}_F${passenger.targetFloor}`) : 'none';
+    const logKey = `${elevatorState.currentFloor}_${pId}_${reason}`;
+    const now = Date.now();
+    if (_lastRejectionLog[logKey] && now - _lastRejectionLog[logKey] < 2000) return;
+    _lastRejectionLog[logKey] = now;
+
+    console.log(`[BOARDING DEBUG] floor=${elevatorState.currentFloor} passenger=${pId} destination=${passenger?.targetFloor ?? 'N/A'} reason=${reason} capacity=${passengerState.elevatorPassengers.length}/${elevatorState.elevatorCapacity} elevatorFloor=${elevatorState.currentFloor} elevatorState=${elevatorState.isMoving ? 'MOVING' : (elevatorState.isBoarding ? 'BOARDING' : (elevatorState.isBrokenDown ? 'BROKEN' : 'IDLE'))} doorState=${elevatorState.isMoving ? 'CLOSED' : 'OPEN'} queueLen=${currentQueueLen}`);
+}
+
+export function checkBoarding(scene) {
+    if (elevatorState.isBrokenDown) {
+        logBoardingRejection(null, 'ELEVATOR_BROKEN', 0);
+        return;
+    }
+    if (elevatorState.isMoving) {
+        logBoardingRejection(null, 'ELEVATOR_MOVING', 0);
+        return;
+    }
+    if (elevatorState.isBoarding) {
+        logBoardingRejection(null, 'ALREADY_BOARDING', 0);
+        return;
+    }
+    const queue = passengerState.floorQueues[elevatorState.currentFloor];
+    if (!queue) {
+        logBoardingRejection(null, 'INVALID_QUEUE', 0);
+        return;
+    }
+
+    if (queue.length === 0) {
+        return;
+    }
+
+    if (passengerState.elevatorPassengers.length >= elevatorState.elevatorCapacity) {
+        logBoardingRejection(queue[0], 'NO_CAPACITY', queue.length);
         return;
     }
 
     const boardingList = [];
+    const phase = getCurrentPhase();
+    const isDuringRush = !!(phase && phase.id.includes('RUSH'));
     while (passengerState.elevatorPassengers.length + boardingList.length < elevatorState.elevatorCapacity && queue.length > 0) {
         const passenger = queue.shift();
         passenger.isWaiting = false;
         passenger.patienceBar.setVisible(false);
         passenger.barBg.setVisible(false);
+        passenger.pickedUpDuringRush = isDuringRush;
         boardingList.push(passenger);
     }
 
@@ -70,7 +108,16 @@ export function checkBoarding(scene) {
                 if (completedBoarding === boardingList.length) {
                     elevatorState.isBoarding = false;
                     updatePassengersInsideElevator();
-                    if (sessionState.isOperatorActive && !elevatorState.isBrokenDown) {
+
+                    // Check if more passengers in the queue can board the remaining capacity
+                    if (passengerState.elevatorPassengers.length < elevatorState.elevatorCapacity &&
+                        passengerState.floorQueues[elevatorState.currentFloor] &&
+                        passengerState.floorQueues[elevatorState.currentFloor].length > 0 &&
+                        !elevatorState.isMoving && !elevatorState.isBrokenDown) {
+                        checkBoarding(scene);
+                    }
+
+                    if (sessionState.isOperatorActive && !elevatorState.isBrokenDown && !elevatorState.isBoarding) {
                         scene.time.delayedCall(200, () => runOperatorAI(scene));
                     }
                 }
@@ -168,6 +215,7 @@ export function moveElevator(scene, targetFloor) {
     });
 }
 
-// Connect moveElevator and checkBoarding to operatorSystem
+// Connect moveElevator and checkBoarding to operatorSystem and breakdownSystem
 registerMoveElevator(moveElevator);
 registerCheckBoarding(checkBoarding);
+registerBreakdownCheckBoarding(checkBoarding);

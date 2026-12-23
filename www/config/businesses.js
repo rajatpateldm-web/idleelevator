@@ -15,6 +15,7 @@ export const BUSINESS_TYPES = {
         rentMultiplier: 0.7,        // lower rent – kept busy by volume
         ratingImpact: 0.01,         // positive per satisfied visitor
         attractsSpecials: false,
+        is24Hour: false,
         desc: '☕ High footfall · Low fare · Happy vibes'
     },
 
@@ -32,6 +33,7 @@ export const BUSINESS_TYPES = {
         rentMultiplier: 1.0,
         ratingImpact: 0.01,
         attractsSpecials: false,
+        is24Hour: false,
         desc: '🛍️ Busy floor · Mixed crowd · Medium reward'
     },
 
@@ -49,6 +51,7 @@ export const BUSINESS_TYPES = {
         rentMultiplier: 1.5,
         ratingImpact: 0.01,
         attractsSpecials: true,     // can attract exec/investor special passengers
+        is24Hour: false,
         desc: '🏢 Steady demand · High rent · Suit crowd'
     },
 
@@ -66,6 +69,7 @@ export const BUSINESS_TYPES = {
         rentMultiplier: 1.2,
         ratingImpact: 0.02,         // best rating-per-visit of any type
         attractsSpecials: false,
+        is24Hour: false,
         desc: '🏋️ Long visits · Low traffic · Builds rating'
     },
 
@@ -83,6 +87,7 @@ export const BUSINESS_TYPES = {
         rentMultiplier: 1.3,
         ratingImpact: 0.02,
         attractsSpecials: true,     // biased toward celebrity/tourist
+        is24Hour: false,
         desc: '🎭 Variable traffic · High tips · Star power'
     },
 
@@ -100,6 +105,7 @@ export const BUSINESS_TYPES = {
         rentMultiplier: 2.0,
         ratingImpact: 0.02,
         attractsSpecials: true,     // strongly biased toward VIP/celebrity/investor
+        is24Hour: false,
         desc: '💎 Rare visits · Premium reward · Elite guests'
     }
 };

@@ -18,7 +18,7 @@ export function responsiveFontSize(baseSize, category = null) {
     } else {
         target = Math.max(baseSize, UI_FONT_POLICIES.ABSOLUTE_MINIMUM);
     }
-    return `${Math.round(target)}px`;
+    return `${target}px`;
 }
 
 /**
@@ -89,9 +89,13 @@ export function createCrispText(scene, x, y, text, styleOptions = {}) {
 
     if (styleOptions.origin !== undefined) {
         if (typeof styleOptions.origin === 'number') {
-            textObj.setOrigin(styleOptions.origin);
+            textObj.setOrigin(styleOptions.origin, styleOptions.origin);
         } else if (Array.isArray(styleOptions.origin)) {
             textObj.setOrigin(styleOptions.origin[0], styleOptions.origin[1]);
+        } else if (typeof styleOptions.origin === 'object' && styleOptions.origin !== null) {
+            const ox = styleOptions.origin.x !== undefined ? styleOptions.origin.x : 0;
+            const oy = styleOptions.origin.y !== undefined ? styleOptions.origin.y : 0;
+            textObj.setOrigin(ox, oy);
         }
     }
 
